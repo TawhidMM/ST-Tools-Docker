@@ -47,10 +47,14 @@ RUN mkdir -p /usr/local/lib/R/site-library && \
     Rscript -e "install.packages('remotes', repos='https://cloud.r-project.org/')" && \
     Rscript -e "remotes::install_version('mclust', version='5.4.10', repos='https://cloud.r-project.org/', lib='/usr/local/lib/R/site-library')"
 
-# 5. Clone the tool
-RUN git clone --depth 1 https://github.com/y-itao/STAIG.git /opt/STAIG \
-    && rm -rf /opt/STAIG/Dataset /opt/STAIG/example /opt/STAIG/.git
 
+# 5. Clone the tool (v1 code, pinned to the v1-archive commit)
+ARG STAIG_SHA=3d96149b399010f26c385c67b4864165c92b694a
+RUN git init /opt/STAIG && cd /opt/STAIG \
+    && git remote add origin https://github.com/y-itao/STAIG.git \
+    && git fetch --depth 1 origin ${STAIG_SHA} \
+    && git checkout FETCH_HEAD \
+    && rm -rf .git Dataset example
 
 # --- STAGE 2: Runtime ---
 FROM python:3.10-slim

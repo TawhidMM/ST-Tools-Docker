@@ -7,6 +7,7 @@ by another Python module without starting any processing at import time.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import random
 import shutil
@@ -119,17 +120,35 @@ def _set_deterministic_seed(seed: int = 42) -> None:
     torch.use_deterministic_algorithms(True)
 
 
-def _find_tissue_image(input_dir: Path) -> Path:
+def _find_tissue_image(input_dir: Path) -> tuple[Path, str]:
+    """Return the tissue image path and resolution, preferring full-resolution images."""
     spatial_dir = input_dir / "spatial"
-    candidates = sorted(
+    tiffs = sorted(
         path
         for path in spatial_dir.iterdir()
         if path.is_file() and path.suffix.lower() in {".tif", ".tiff"}
     )
-    if not candidates:
-        raise FileNotFoundError(f"No TIFF tissue image found in {spatial_dir}")
-    full_image = [path for path in candidates if "fullres" in path.stem.lower()]
-    return full_image[0] if full_image else candidates[0]
+    if tiffs:
+        named = [path for path in tiffs if "fullres" in path.stem.lower()]
+        return (named[0] if named else tiffs[0]), "fullres"
+
+    for kind in ("hires", "lowres"):
+        png = spatial_dir / f"tissue_{kind}_image.png"
+        if png.is_file():
+            return png, kind
+
+    raise FileNotFoundError(
+        f"No tissue image (TIFF, hires or lowres) found in {spatial_dir}"
+    )
+
+
+def _load_scale(input_dir: Path, kind: str) -> float:
+    """Return the factor converting full-resolution coordinates to image pixels."""
+    if kind == "fullres":
+        return 1.0
+    scalefactors_path = input_dir / "spatial" / "scalefactors_json.json"
+    with scalefactors_path.open() as file:
+        return float(json.load(file)[f"tissue_{kind}_scalef"])
 
 
 def _reset_directory(path: Path) -> None:
@@ -201,18 +220,22 @@ def _extract_image_features(
     )
     adata.var_names_make_unique()
 
-    image = cv2.imread(str(_find_tissue_image(input_dir)), cv2.IMREAD_COLOR)
+    image_path, kind = _find_tissue_image(input_dir)
+    scale = _load_scale(input_dir, kind)
+    patch_size = max(1, int(round(PATCH_SIZE * scale)))
+
+    image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
     if image is None:
-        raise OSError("The Visium TIFF could not be read.")
+        raise OSError(f"The tissue image could not be read: {image_path}")
 
     for index, coord in tqdm(
         enumerate(adata.obsm["spatial"]),
         total=len(adata.obsm["spatial"]),
-        desc="Extracting image patches",
+        desc=f"Extracting image patches ({kind})",
     ):
-        left = int(coord[0] - PATCH_SIZE / 2)
-        top = int(coord[1] - PATCH_SIZE / 2)
-        patch = image[top : top + PATCH_SIZE, left : left + PATCH_SIZE]
+        left = max(0, int(round(coord[0] * scale - patch_size / 2)))
+        top = max(0, int(round(coord[1] * scale - patch_size / 2)))
+        patch = image[top : top + patch_size, left : left + patch_size]
         if patch.size == 0:
             raise ValueError(f"Empty image patch at spatial coordinate {coord}.")
         resized_patch = cv2.resize(patch, (512, 512), interpolation=cv2.INTER_LINEAR)
