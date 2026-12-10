@@ -25,10 +25,26 @@ from extract_image_features import extract_image_features
 # -----------------------------
 # Paths
 # -----------------------------
-INPUT_PATH = Path("/input")
+INPUT_PATH = Path("/input")            # read-only
 WORKSPACE = Path("/workspace")
 OUTPUT_PATH = WORKSPACE / "outputs"
-IMG_EMBEDDINGS_PATH = INPUT_PATH / "embeddings.npy"
+DATASET_PATH = WORKSPACE / "dataset"   # writable mirror of /input
+IMG_EMBEDDINGS_PATH = DATASET_PATH / "embeddings.npy"
+
+
+def mirror_dataset(src: Path, dst: Path) -> None:
+    """Recreate src as real directories with symlinked files (no data copied)."""
+    if dst.exists():
+        shutil.rmtree(dst)
+    for root, dirs, files in os.walk(src):
+        target_dir = dst / Path(root).relative_to(src)
+        target_dir.mkdir(parents=True, exist_ok=True)
+        for name in files:
+            (target_dir / name).symlink_to(Path(root) / name)
+
+
+mirror_dataset(INPUT_PATH, DATASET_PATH)
+
 
 
 # -----------------------------
@@ -71,17 +87,17 @@ use_image_emb = config["use_morphology"] == "Yes"
 
 if use_image_emb and not IMG_EMBEDDINGS_PATH.exists():
     extract_image_features(
-        INPUT_PATH,
+        DATASET_PATH,
         OUTPUT_PATH,
         WORKSPACE,
-        INPUT_PATH,
+        DATASET_PATH,
     )
 
 
 single_view = not use_image_emb
 
 adata = LoadSingle10xAdata(
-    path=INPUT_PATH,
+    path=DATASET_PATH,
     n_neighbors=config["num_neigh"],
     n_top_genes=config["num_gene"],
     image_emb=use_image_emb,
