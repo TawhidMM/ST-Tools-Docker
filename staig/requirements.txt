@@ -12,7 +12,7 @@ anndata2ri==1.1
 
 # --- Single-Cell & Spatial ---
 anndata==0.9.1
-scanpy==1.9.3
+scanpy==1.11.5
 scikit-misc==0.2.0
 leidenalg
 python-igraph
