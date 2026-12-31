@@ -23,7 +23,7 @@ spatialde
 GeneClust
 
 # --- Visualization & ML ---
-matplotlib==3.7.1
+matplotlib==3.8.4
 seaborn==0.13.2
 umap-learn==0.5.7
 scikit-learn==1.2.2
